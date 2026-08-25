@@ -30,7 +30,15 @@ export default {
       const response = await fetch(`${API}/pokemon?limit=2000`)
       if (!response.ok) throw new Error('request failed')
       const data = await response.json()
-      this.pokemon = data.results.map((item, index) => ({ id: index + 1, name: item.name.replaceAll('-', ' '), image: `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${index + 1}.png` }))
+      const entries = data.results.map((item, index) => {
+        const id = Number(item.url.split('/').slice(-2)[0])
+        return { id, rawName: item.name, name: item.name.replaceAll('-', ' '), apiUrl: item.url, image: `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${id}.png`, formOrder: index }
+      })
+      const speciesNames = entries.filter(entry => entry.id <= 1025).sort((first, second) => second.rawName.length - first.rawName.length)
+      this.pokemon = entries.map(entry => {
+        const species = speciesNames.find(item => entry.rawName === item.rawName || entry.rawName.startsWith(`${item.rawName}-`))
+        return { ...entry, baseId: species?.id || entry.id }
+      }).sort((first, second) => first.baseId - second.baseId || first.formOrder - second.formOrder)
       this.loaded = true
       this.loading = false
       this.loadTypes()
@@ -49,8 +57,8 @@ export default {
     async openPokemon (pokemon) {
       this.selectedPokemon = { ...pokemon, types: [pokemon.type || 'pokemon'], stats: null }
       try {
-        const species = await fetch(`${API}/pokemon-species/${pokemon.id}`).then(result => result.json())
-        const detail = await fetch(`${API}/pokemon/${pokemon.id}`).then(result => result.json())
+        const detail = await fetch(pokemon.apiUrl).then(result => result.json())
+        const species = await fetch(detail.species.url).then(result => result.json())
         const flavor = species.flavor_text_entries.find(item => item.language.name === 'pt-BR') || species.flavor_text_entries.find(item => item.language.name === 'en')
         const genus = species.genera.find(item => item.language.name === 'pt-BR') || species.genera.find(item => item.language.name === 'en')
         this.selectedPokemon = { ...this.selectedPokemon, types: detail.types.map(item => item.type.name), description: flavor && flavor.flavor_text.replace(/[\n\f]/g, ' '), genus: genus?.genus, stats: detail.stats.slice(0, 5).map(item => ({ name: item.stat.name, label: this.statNames[item.stat.name] || item.stat.name, value: item.base_stat })) }
